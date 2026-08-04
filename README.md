@@ -1,2 +1,2 @@
 # ssw-m&ml
-scripts t.b.v. Maas&Mergelland
+scripts t.b.v. SSW Maas&Mergelland
