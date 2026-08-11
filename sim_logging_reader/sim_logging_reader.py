@@ -35,6 +35,7 @@ import geopandas as gpd
 from shapely.geometry import Point
 
 from threedigrid.admin.gridadmin import GridH5Admin
+from input import RESULT_FOLDERS
 
 UTILS_DIR = Path(__file__).resolve().parent / "utils"
 if str(UTILS_DIR) not in sys.path:
@@ -46,21 +47,15 @@ from general_utils import extract_zips
 
 #################################### CONFIG ####################################
 
-
-RESULT_FOLDERS = [
-        Path(r"C:\Schematisations\20250229_Epen-Mechelen\revision 2\results\20250229_test"),
-        Path(r"C:\Schematisations\20250229_Epen-Mechelen\revision 2\results\20250229_Epen-Mechelen rev 2 bui10"),
-]
-
-
-VOLUME_ERROR_THRESHOLD_PCT = 0.05  # volume error > this value (%) triggers a red legend symbol
-
+#fmt: off
 LOG_FILES = [
         "matrix.log",
         "iteration.log",
         "timestep_reduction.log",
 ]
 
+VOLUME_ERROR_THRESHOLD_PCT = 0.05  # volume error > this value (%) triggers a red legend symbol
+# fmt: on
 
 ################################ HELPER FUNCTION ###############################
 def _flow_summary_get_value(flow_sum_path: Path, subset: str, variable: str, **kwargs) -> float:
