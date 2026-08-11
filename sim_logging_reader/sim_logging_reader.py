@@ -111,7 +111,7 @@ def _load_calculation_nodes(grid_h5: Path) -> gpd.GeoDataFrame:
         ga = GridH5Admin(str(grid_h5))
         nodes = ga.nodes
 
-        # Prefer explicit node coordinates from gridadmin.
+        # Explicit node coordinates from gridadmin:
         if hasattr(nodes, "coordinates"):
                 coords = nodes.coordinates
                 x = coords[0, :]
@@ -122,7 +122,7 @@ def _load_calculation_nodes(grid_h5: Path) -> gpd.GeoDataFrame:
         ids = nodes.id
         geometry = gpd.points_from_xy(x, y)
 
-        valid_mask = ids > 0  # calcnodes with id <= 0 are non-existent and without geom. 
+        valid_mask = ids > 0  # calcnodes with id <= 0 are non-existent and without geom (!)
 
         gdf = gpd.GeoDataFrame(
                 {"calculation_node_id": ids[valid_mask], "count": 0},
@@ -136,7 +136,7 @@ def _parse_matrix_log(log_path: Path) -> dict[int, int]:
         """
         Count mentions of the problematic node in matrix.log.
 
-        Expected line pattern resembles:
+        Threedi matrix.log line pattern resembles:
                 42   92002,    162.2025,      0.5000      5.0001, ...
         where the second integer is the calculation node id.
         """
@@ -176,7 +176,8 @@ def _parse_timestep_reduction_log(log_path: Path, grid_h5: Path) -> dict[int, in
 
         For now only the 1D link is processed. Each mention increments the count of
         both calculation nodes connected to that 1D link.
-        2D link handling is intentionally left out.
+
+        2D link handling is intentionally left out for now.
         """
         ga = GridH5Admin(str(grid_h5))
         lines = ga.lines
@@ -279,7 +280,7 @@ def main() -> None:
         if not created:
                 raise SystemExit("No GeoPackages were created.")
 
-        print("Done.")
+        print("Done :).")
 
 
 if __name__ == "__main__":
