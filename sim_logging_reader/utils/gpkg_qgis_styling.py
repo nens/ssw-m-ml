@@ -228,6 +228,105 @@ def apply_volume_error_style_to_gpkg(gpkg_path: Path, layer_name: str, threshold
 		conn.commit()
 
 
+def _build_qgis_matrix_crash_qml() -> str:
+	"""Build a single-symbol QGIS style rendering a red '!' character marker with a red label."""
+	return """<?xml version=\"1.0\" encoding=\"UTF-8\"?>
+<qgis version=\"3.34.0\" styleCategories=\"Symbology|Labeling\">
+  <renderer-v2 type=\"singleSymbol\" symbollevels=\"0\" forceraster=\"0\" enableorderby=\"0\">
+    <symbols>
+      <symbol name=\"0\" type=\"marker\" alpha=\"1\" clip_to_extent=\"1\" force_rhr=\"0\">
+        <layer class=\"FontMarker\" enabled=\"1\" locked=\"0\" pass=\"0\">
+          <Option type=\"Map\">
+            <Option name=\"chr\" type=\"QString\" value=\"!\"/>
+            <Option name=\"color\" type=\"QString\" value=\"220,20,20,255\"/>
+            <Option name=\"font\" type=\"QString\" value=\"Arial\"/>
+            <Option name=\"font_style\" type=\"QString\" value=\"Bold\"/>
+            <Option name=\"outline_color\" type=\"QString\" value=\"0,0,0,255\"/>
+            <Option name=\"outline_width\" type=\"QString\" value=\"0.2\"/>
+            <Option name=\"size\" type=\"QString\" value=\"6\"/>
+            <Option name=\"size_unit\" type=\"QString\" value=\"MM\"/>
+          </Option>
+        </layer>
+      </symbol>
+    </symbols>
+  </renderer-v2>
+  <labeling type=\"simple\">
+    <settings calloutType=\"simple\">
+      <text-style fieldName=\"'matrix crash log at calc node ' || &quot;calculation_node_id&quot;\" isExpression=\"1\"
+        fontSize=\"9\" fontFamily=\"Arial\" namedStyle=\"Bold\" fontWeight=\"75\"
+        textColor=\"220,20,20,255\" textOpacity=\"1\"
+        fontItalic=\"0\" fontUnderline=\"0\" fontStrikethrough=\"0\"
+        fontLetterSpacing=\"0\" fontWordSpacing=\"0\" fontCapitals=\"0\"
+        fontSizeUnit=\"Point\" fontSizeMapUnitScale=\"3x:0,0,0,0,0,0\"
+        blendMode=\"0\" multilineHeight=\"1\" textOrientation=\"horizontal\"
+        previewBkgrdColor=\"255,255,255,255\" useSubstitutions=\"0\" allowHtml=\"0\"/>
+      <text-format wrapChar=\"\" autoWrapLength=\"0\" useMaxLineLengthForAutoWrap=\"1\"
+        addDirectionSymbol=\"0\" leftDirectionSymbol=\"&lt;\" rightDirectionSymbol=\"&gt;\"
+        reverseDirectionSymbol=\"0\" placeDirectionSymbol=\"0\"
+        decimals=\"3\" plussign=\"0\" multilineAlign=\"3\"/>
+      <placement placement=\"0\" quadOffset=\"4\"
+        dist=\"2\" distUnits=\"MM\" distMapUnitScale=\"3x:0,0,0,0,0,0\"
+        xOffset=\"0\" yOffset=\"0\" offsetUnits=\"MM\"
+        angleOffset=\"0\" preserveRotation=\"1\" priority=\"5\"
+        overlapHandling=\"PreventOverlap\" layerType=\"PointLayer\"/>
+      <rendering drawLabels=\"1\" scaleVisibility=\"0\"
+        obstacle=\"1\" obstacleFactor=\"1\" obstacleType=\"0\"
+        zIndex=\"0\" fontLimitPixelSize=\"0\" fontMinPixelSize=\"3\" fontMaxPixelSize=\"10000\"
+        upsidedownLabels=\"0\" displayAll=\"0\" maxNumLabels=\"2000\" minFeatureSize=\"0\"/>
+    </settings>
+  </labeling>
+</qgis>
+"""
+
+
+def apply_matrix_crash_style_to_gpkg(gpkg_path: Path, layer_name: str) -> None:
+	"""Write a red '!' marker QGIS style for the matrix_crash layer."""
+	with sqlite3.connect(gpkg_path) as conn:
+		conn.execute(
+			"""
+			CREATE TABLE IF NOT EXISTS layer_styles (
+				id INTEGER PRIMARY KEY AUTOINCREMENT,
+				f_table_catalog TEXT,
+				f_table_schema TEXT,
+				f_table_name TEXT NOT NULL,
+				f_geometry_column TEXT NOT NULL,
+				styleName TEXT NOT NULL,
+				styleQML TEXT,
+				styleSLD TEXT,
+				useAsDefault INTEGER,
+				description TEXT,
+				owner TEXT,
+				ui TEXT,
+				update_time DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+			)
+			"""
+		)
+		row = conn.execute(
+			"SELECT column_name FROM gpkg_geometry_columns WHERE table_name = ?",
+			(layer_name,),
+		).fetchone()
+		geom_col = row[0] if row else "geometry"
+
+		conn.execute(
+			"DELETE FROM layer_styles WHERE f_table_name = ? AND styleName = 'default'",
+			(layer_name,),
+		)
+		conn.execute(
+			"""
+			INSERT INTO layer_styles (
+				f_table_catalog, f_table_schema, f_table_name, f_geometry_column,
+				styleName, styleQML, styleSLD, useAsDefault, description, owner, ui
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			""",
+			(
+				"", "", layer_name, geom_col, "default",
+				_build_qgis_matrix_crash_qml(), "", 1,
+				"Matrix crash style added by sim_logging_reader.py", "", "",
+			),
+		)
+		conn.commit()
+
+
 def apply_qgis_styles_to_gpkg(gpkg_path: Path, layer_names: list[str]) -> None:
 	"""Write default QGIS styles to the GeoPackage for each exported layer."""
 	with sqlite3.connect(gpkg_path) as conn:

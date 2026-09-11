@@ -3,14 +3,19 @@
 Read 3Di simulation logging and combine it with gridadmin geometry for easier analysis.
 output geopackage is in output path: {result_path}/sim_logging_gpkg/{result_folder.name}_sim_logging.gpkg
 
-For each result folder, the script writes one GeoPackage with three layers:
+For each result folder, the script writes one GeoPackage with these layers:
                 - matrix.log
                 - iteration.log
                 - timestep_reduction.log
+                - matrix_crash (nodes where the model crashed on a near-zero matrix diagonal element)
 
-Each layer contains all calculation nodes with a cumulative mention count:
+Each count layer contains all calculation nodes with a cumulative mention count:
                 - count starts at 0, so nodes that are not in log files will have count=0
                 - count is amount of times a node is in the log file
+
+The matrix_crash layer only contains the node(s), if any, where matrix.log reports a
+"near zero" diagonal element that causes the model to crash completely. This is an
+exception and does not always occur, so the layer can be empty.
 
 Notes:
                 - timestep_reduction.log is partially implemented for 1D links only.
@@ -19,8 +24,9 @@ Notes:
                         folders in one run.
                 - Styling is applied to the GeoPackage layers for QGIS, with a color ramp based on the count values, 0 excluded.
                 - Styling states 'no node count' when there are no nodes with count > 0 in a layer.
+                - matrix_crash nodes are styled with a red '!' symbol.
 
-Author: RGW
+Author: RGW 09-2026
 """
 
 from ast import Raise
@@ -41,7 +47,11 @@ UTILS_DIR = Path(__file__).resolve().parent / "utils"
 if str(UTILS_DIR) not in sys.path:
         sys.path.append(str(UTILS_DIR))
 
-from gpkg_qgis_styling import apply_qgis_styles_to_gpkg, apply_volume_error_style_to_gpkg
+from gpkg_qgis_styling import (
+        apply_qgis_styles_to_gpkg,
+        apply_volume_error_style_to_gpkg,
+        apply_matrix_crash_style_to_gpkg,
+)
 from general_utils import extract_zips
 
 
@@ -146,6 +156,29 @@ def _parse_matrix_log(log_path: Path) -> dict[int, int]:
         return counts
 
 
+MATRIX_CRASH_PATTERN = re.compile(r"nod,aii\(nod\)\s+(\d+)\s+([\d.Ee+-]+)")
+
+
+def _parse_matrix_log_crash(log_path: Path) -> list[tuple[int, float]]:
+        """
+        Extract node(s) where the model crashed completely on a near-zero matrix
+        diagonal element in matrix.log. This is an exception and does not always occur.
+
+        Line pattern resembles:
+                Matrix diagonal element in 1D domain, near zero;nod,aii(nod)    3082  0.2351E-12
+        where 3082 is the calculation node id and the trailing value is aii(nod).
+        """
+        crashes: list[tuple[int, float]] = []
+        with log_path.open("r", encoding="utf-8", errors="ignore") as fh:
+                for line in fh:
+                        if "aii(nod)" not in line:
+                                continue
+                        match = MATRIX_CRASH_PATTERN.search(line)
+                        if match:
+                                crashes.append((int(match.group(1)), float(match.group(2))))
+        return crashes
+
+
 def _parse_iteration_log(log_path: Path) -> dict[int, int]:
         """
         Count mentions of the node of max deviation in iteration.log.
@@ -226,6 +259,7 @@ def process_result_folder(result_folder: Path, output_dir: Path) -> Path:
                 raise FileNotFoundError(f"Missing log file(s) in {result_folder}: {', '.join(missing)}")
 
         matrix_counts = _parse_matrix_log(log_paths["matrix.log"])
+        matrix_crashes = _parse_matrix_log_crash(log_paths["matrix.log"])
         iteration_counts = _parse_iteration_log(log_paths["iteration.log"])
         timestep_counts = _parse_timestep_reduction_log(log_paths["timestep_reduction.log"], grid_h5)
 
@@ -247,11 +281,17 @@ def process_result_folder(result_folder: Path, output_dir: Path) -> Path:
                 "timestep_reduction.log": _apply_counts(nodes, timestep_counts),
         }
 
+        aii_lookup = dict(matrix_crashes)
+        crash_gdf = nodes[nodes["calculation_node_id"].isin(aii_lookup.keys())].drop(columns=["count"]).copy()
+        crash_gdf["aii_value"] = crash_gdf["calculation_node_id"].map(lambda node_id: aii_lookup.get(int(node_id)))
+
         for layer_name, gdf in log_layers.items():
                 gdf.to_file(out_path, layer=layer_name, driver="GPKG")
+        crash_gdf.to_file(out_path, layer="matrix_crash", driver="GPKG")
         vol_error_gdf.to_file(out_path, layer="volume_error", driver="GPKG")
 
         apply_qgis_styles_to_gpkg(out_path, list(log_layers.keys()))
+        apply_matrix_crash_style_to_gpkg(out_path, "matrix_crash")
         apply_volume_error_style_to_gpkg(out_path, "volume_error", VOLUME_ERROR_THRESHOLD_PCT, status)
 
         return out_path
